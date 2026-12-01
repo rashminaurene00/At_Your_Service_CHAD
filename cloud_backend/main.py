@@ -110,31 +110,56 @@ def extract_json(text: str) -> dict:
         raise ValueError("AI response must be a JSON object")
     return value
 
+
 def validate_action(raw: Any) -> dict:
     if not isinstance(raw, dict):
         return {"type": "none"}
-    kind = raw.get("type", "none")
-    if kind == "device" and raw.get("device") in {"light", "plug", "lamp"} and raw.get("value") in {"on", "off"}:
-        return {"type": "device", "device": raw["device"], "value": raw["value"]}
+
+    kind = raw.get("type")
+
+    if kind == "device":
+        device = raw.get("device")
+        value = raw.get("value")
+
+        if device in {"light", "plug", "lamp"} and value in {"on", "off"}:
+            return {
+                "type": "device",
+                "device": device,
+                "value": value
+            }
+
     if kind == "fan":
         try:
-            percent = int(raw.get("percent"))
-            if percent in {0, 40, 70, 100}:
+            percent = float(raw.get("percent"))
+            if 0 <= percent <= 100:
                 return {"type": "fan", "percent": percent}
         except (TypeError, ValueError):
             pass
-    if kind == "auto" and raw.get("value") in {"on", "off"}:
-        return {"type": "auto", "value": raw["value"]}
+
+    if kind == "auto":
+        value = raw.get("value")
+        if value in {"on", "off"}:
+            return {"type": "auto", "value": value}
+
     if kind == "all_off":
         return {"type": "all_off"}
-        if kind == "weather" and isinstance(raw.get("city"), str) and raw["city"].strip():
-        return {"type": "weather", "city": raw["city"].strip()[:100]}
+
+    if kind == "weather":
+        city = raw.get("city")
+        if isinstance(city, str) and city.strip():
+            return {
+                "type": "weather",
+                "city": city.strip()[:100]
+            }
 
     if kind == "music":
         action = raw.get("action")
 
         if action in {"pause", "resume", "stop"}:
-            return {"type": "music", "action": action}
+            return {
+                "type": "music",
+                "action": action
+            }
 
         if action == "play":
             query = str(raw.get("query", "")).strip()[:120]
@@ -146,6 +171,7 @@ def validate_action(raw: Any) -> dict:
                 }
 
     return {"type": "none"}
+
 
 def clean_pending(session_id: str) -> dict | None:
     item = pending_actions.get(session_id)
