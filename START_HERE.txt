@@ -1,0 +1,47 @@
+AT YOUR SERVICE — C.H.A.D.
+
+WHAT IS INCLUDED
+- firmware/At_Your_Service_CHAD.ino: the existing IRFZ44N ESP32 firmware and the single integrated At Your Service dashboard. The fan PWM/kick-start, GPIO assignments, BME280, auto thresholds and ESP32 routes are retained.
+- cloud_backend/: FastAPI + Gemini service, now with AI-understood, two-step confirmation for indirect requests.
+
+WHAT CHANGED
+- C.H.A.D. can understand indirect intent (for example, “I'm feeling hot”) and ask before operating an appliance.
+- The backend stores the exact proposed action per browser session for up to 2 minutes.
+- A clear yes confirms only that exact action; a no cancels it; an unclear answer does not trigger anything.
+- Clear direct commands such as “turn on the fan” still execute without an unnecessary confirmation.
+- Tamil, Hindi, English and code-mixed intent are handled by Gemini, not a large hard-coded phrase list.
+- The ESP32 fan-control/hardware code and API routes were not changed for this feature. The dashboard sends a browser session ID to the backend so confirmations do not get mixed between browsers.
+
+NEXT STEPS (DO THESE IN ORDER)
+1. Deploy the cloud_backend folder to a Python web host that supports FastAPI/ASGI.
+2. In the host's Environment Variables / Secrets, add GEMINI_API_KEY with your own Gemini API key. Keep the key secret; do not put it in the firmware.
+3. Set the host start command to: uvicorn main:app --host 0.0.0.0 --port $PORT
+4. Once deployed, open https://YOUR-HOST/health. Confirm it shows ok=true and gemini_configured=true.
+5. Open firmware/At_Your_Service_CHAD.ino in Arduino IDE. Find CLOUD_API_BASE and replace the placeholder with your deployed HTTPS backend URL (no trailing slash required).
+6. Upload the sketch to the ESP32. Open the ESP32 IP shown in Serial Monitor in your browser.
+7. Select Tamil, Hindi or English, press Hold to speak, and test the example below.
+
+QUICK TEST
+- Say: “I'm feeling hot.” C.H.A.D. should ask whether to turn on the fan; the fan must NOT start yet.
+- Say: “Yes, please.” C.H.A.D. should send the previously proposed fan action.
+- Repeat and say “No.” The fan must NOT start.
+- Say “Turn on the fan” as a direct command. It should execute without asking again.
+
+LOCAL BACKEND TEST (WINDOWS)
+1. Install Python 3.11 or newer.
+2. Open Command Prompt inside cloud_backend.
+3. Run: py -m venv .venv
+4. Run: .venv\Scripts\activate
+5. Run: pip install -r requirements.txt
+6. Run: set GEMINI_API_KEY=YOUR_REAL_GEMINI_API_KEY
+7. Run: uvicorn main:app --host 0.0.0.0 --port 8011
+8. Open http://localhost:8011/health. gemini_configured should be true.
+9. For same-computer browser testing, set CLOUD_API_BASE to http://localhost:8011 in the firmware and upload it. For another phone, use the PC's LAN IP instead of localhost and allow port 8011 through the firewall.
+
+IMPORTANT NOTES
+- The cloud backend must be running and reachable for AI conversations and AI device commands. If hosted on your laptop, the laptop must stay on. If deployed online, the laptop can be off; the ESP32 still needs power and internet.
+- Confirmation state is held in backend memory and expires after 2 minutes. For this student prototype, deploy one backend instance/worker. Restarting the backend clears pending confirmations; a multi-instance production deployment should use shared Redis/database storage.
+- Browser speech recognition and Tamil/Hindi speech output depend on the browser and operating-system language support. Push-to-talk is implemented; always-listening/wake-word support remains postponed.
+- The ESP32 reports commanded GPIO state; the project does not independently sense whether an appliance physically switched on.
+- Change your Wi-Fi password because the credentials from the earlier firmware were exposed in the conversation. Update the credentials in the sketch before uploading/sharing it.
+- Backend Python syntax and package structure are checked. The package has not been tested with your live Gemini key, deployed hosting provider, exact Arduino IDE or physical hardware.

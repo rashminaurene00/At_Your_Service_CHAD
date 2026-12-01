@@ -1,0 +1,1 @@
+.envecho .venv/echo __pycache__/echo *.pycecho .pytest_cache/
