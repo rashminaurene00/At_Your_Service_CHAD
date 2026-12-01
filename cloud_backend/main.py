@@ -14,6 +14,7 @@ from google.genai import types
 APP_TITLE = "At Your Service — C.H.A.D."
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "")
 PENDING_TTL_SECONDS = 120
 
 app = FastAPI(title=APP_TITLE, version="1.1.0")
@@ -52,9 +53,19 @@ AVAILABLE ACTIONS (and only these):
 - {"type":"auto","value":"on"|"off"}
 - {"type":"all_off"}
 - {"type":"weather","city":"city name"} (read-only weather lookup)
+- {"type":"music","action":"play","query":"search terms"}
+- {"type":"music","action":"pause"}
+- {"type":"music","action":"resume"}
+- {"type":"music","action":"stop"}
 - {"type":"none"}
 
 IMPORTANT CONVERSATION AND SAFETY RULES:
+MUSIC RULES:
+- When the user asks to play a song, artist, movie soundtrack,
+  language-based playlist, or music by mood, return a music play action
+  with a useful YouTube search query.
+- Pause, resume and stop requests must return their matching music action.
+- Do not claim music has started unless the dashboard confirms playback.
 1. A clear, explicit command (e.g. “turn on the fan”) is already permission:
    return decision="direct" and the exact action. Do not ask for needless confirmation.
 2. An indirect expression of discomfort or a possible need (e.g. “I'm hot”,
@@ -116,8 +127,24 @@ def validate_action(raw: Any) -> dict:
         return {"type": "auto", "value": raw["value"]}
     if kind == "all_off":
         return {"type": "all_off"}
-    if kind == "weather" and isinstance(raw.get("city"), str) and raw["city"].strip():
+        if kind == "weather" and isinstance(raw.get("city"), str) and raw["city"].strip():
         return {"type": "weather", "city": raw["city"].strip()[:100]}
+
+    if kind == "music":
+        action = raw.get("action")
+
+        if action in {"pause", "resume", "stop"}:
+            return {"type": "music", "action": action}
+
+        if action == "play":
+            query = str(raw.get("query", "")).strip()[:120]
+            if query:
+                return {
+                    "type": "music",
+                    "action": "play",
+                    "query": query
+                }
+
     return {"type": "none"}
 
 def clean_pending(session_id: str) -> dict | None:
@@ -156,6 +183,54 @@ async def get_weather(city: str) -> str:
             f"humidity {current.get('relative_humidity_2m', 'unknown')}%, "
             f"wind {current.get('wind_speed_10m', 'unknown')} km/h."
         )
+
+async def youtube_search(query: str, max_results: int = 5) -> list[dict]:
+    if not YOUTUBE_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="YOUTUBE_API_KEY is not configured"
+        )
+
+    async with httpx.AsyncClient(timeout=15) as client:
+        response = await client.get(
+            "https://www.googleapis.com/youtube/v3/search",
+            params={
+                "part": "snippet",
+                "type": "video",
+                "videoEmbeddable": "true",
+                "regionCode": "IN",
+                "maxResults": max_results,
+                "q": query,
+                "key": YOUTUBE_API_KEY,
+            },
+        )
+
+        if response.status_code != 200:
+            raise HTTPException(
+                status_code=502,
+                detail="YouTube API error: " + response.text[:200]
+            )
+
+        items = response.json().get("items", [])
+        results = []
+
+        for item in items:
+            video_id = item.get("id", {}).get("videoId")
+            snippet = item.get("snippet", {})
+
+            if video_id:
+                results.append({
+                    "videoId": video_id,
+                    "title": snippet.get("title", ""),
+                    "channel": snippet.get("channelTitle", ""),
+                    "thumbnail": (
+                        snippet.get("thumbnails", {})
+                        .get("medium", {})
+                        .get("url", "")
+                    ),
+                })
+
+        return results
 
 @app.get("/")
 async def root():
