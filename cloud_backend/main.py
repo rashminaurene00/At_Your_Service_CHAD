@@ -273,7 +273,7 @@ async def health():
     }
 
 @app.get("/api/music/search")
-async def music_search(q: str, max_results: int = 5):
+async def music_search(q: str, max_results: int = 10):
     q = q.strip()[:120]
     if not q:
         raise HTTPException(status_code=400, detail="Empty query.")
@@ -351,7 +351,7 @@ async def chat(req: ChatRequest):
             # Never let the model claim playback; the dashboard reports that.
             lang = req.language if req.language in MUSIC_SEARCHING_REPLY else "en-IN"
             try:
-                results = await youtube_search(action["query"])
+                results = await youtube_search(action["query"], 10)
             except HTTPException as exc:
                 print(f"[music] search failed: {exc.detail}")
                 results = []
