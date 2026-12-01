@@ -224,6 +224,7 @@ async def youtube_search(query: str, max_results: int = 5) -> list[dict]:
                 "part": "snippet",
                 "type": "video",
                 "videoEmbeddable": "true",
+                "videoSyndicated": "true",
                 "regionCode": "IN",
                 "maxResults": max_results,
                 "q": query,
@@ -264,7 +265,30 @@ async def root():
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "gemini_configured": bool(GEMINI_API_KEY), "model": GEMINI_MODEL}
+    return {
+        "ok": True,
+        "gemini_configured": bool(GEMINI_API_KEY),
+        "youtube_configured": bool(YOUTUBE_API_KEY),
+        "model": GEMINI_MODEL,
+    }
+
+@app.get("/api/music/search")
+async def music_search(q: str, max_results: int = 5):
+    q = q.strip()[:120]
+    if not q:
+        raise HTTPException(status_code=400, detail="Empty query.")
+    return {"query": q, "results": await youtube_search(q, max(1, min(max_results, 10)))}
+
+MUSIC_SEARCHING_REPLY = {
+    "en-IN": "Looking up {q} for you.",
+    "ta-IN": "{q} தேடுகிறேன்.",
+    "hi-IN": "{q} ढूंढ रहा हूँ।",
+}
+MUSIC_FAILED_REPLY = {
+    "en-IN": "Sorry, I couldn't search for music right now.",
+    "ta-IN": "மன்னிக்கவும், இப்போது பாடலைத் தேட முடியவில்லை.",
+    "hi-IN": "माफ़ कीजिए, अभी गाना नहीं खोज पाया।",
+}
 
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
@@ -323,6 +347,21 @@ async def chat(req: ChatRequest):
             weather_text = await get_weather(action["city"])
             reply = f"{reply} {weather_text}"
             action = {"type": "none"}
+        if action.get("type") == "music" and action.get("action") == "play":
+            # Never let the model claim playback; the dashboard reports that.
+            lang = req.language if req.language in MUSIC_SEARCHING_REPLY else "en-IN"
+            try:
+                results = await youtube_search(action["query"])
+            except HTTPException as exc:
+                print(f"[music] search failed: {exc.detail}")
+                results = []
+            if results:
+                action["results"] = results
+                action["videoId"] = results[0]["videoId"]
+                reply = MUSIC_SEARCHING_REPLY[lang].format(q=action["query"])
+            else:
+                reply = MUSIC_FAILED_REPLY[lang]
+                action = {"type": "none"}
         return {"reply": reply, "action": action, "decision": decision, "pending": bool(clean_pending(req.session_id))}
     except HTTPException:
         raise
